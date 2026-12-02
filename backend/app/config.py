@@ -295,18 +295,28 @@ class Policy:
     # order, so if a future table overlaps the lower sanction wins and the
     # response flags it as `band_overlap_resolved` rather than silently picking.
     #
-    # The top band is open-ended (`max_fee_cap: None`): any fee cap of 250,001
-    # or more is eligible for 2,000,000. Only a fee cap below the 50,000 floor
-    # falls outside the table.
+    # The policy table runs in 10,000 steps from 50,000 to 195,000, then prints
+    # 195,001-300,000 and ">300,000" for the same 2,000,000 sanction, so those
+    # two are a single open-ended band here. The top band is open-ended
+    # (`max_fee_cap: None`): any fee cap of 195,001 or more is eligible for
+    # 2,000,000. Only a fee cap below the 50,000 floor falls outside the table.
     loan_eligibility_bands: List[dict] = field(default_factory=lambda: [
         {"min_fee_cap": 50_000, "max_fee_cap": 55_000, "loan_amount": 500_000},
         {"min_fee_cap": 55_001, "max_fee_cap": 65_000, "loan_amount": 600_000},
         {"min_fee_cap": 65_001, "max_fee_cap": 75_000, "loan_amount": 700_000},
         {"min_fee_cap": 75_001, "max_fee_cap": 85_000, "loan_amount": 800_000},
         {"min_fee_cap": 85_001, "max_fee_cap": 95_000, "loan_amount": 900_000},
-        {"min_fee_cap": 95_001, "max_fee_cap": 175_000, "loan_amount": 1_000_000},
-        {"min_fee_cap": 175_001, "max_fee_cap": 250_000, "loan_amount": 1_500_000},
-        {"min_fee_cap": 250_001, "max_fee_cap": None, "loan_amount": 2_000_000},
+        {"min_fee_cap": 95_001, "max_fee_cap": 105_000, "loan_amount": 1_000_000},
+        {"min_fee_cap": 105_001, "max_fee_cap": 115_000, "loan_amount": 1_100_000},
+        {"min_fee_cap": 115_001, "max_fee_cap": 125_000, "loan_amount": 1_200_000},
+        {"min_fee_cap": 125_001, "max_fee_cap": 135_000, "loan_amount": 1_300_000},
+        {"min_fee_cap": 135_001, "max_fee_cap": 145_000, "loan_amount": 1_400_000},
+        {"min_fee_cap": 145_001, "max_fee_cap": 155_000, "loan_amount": 1_500_000},
+        {"min_fee_cap": 155_001, "max_fee_cap": 165_000, "loan_amount": 1_600_000},
+        {"min_fee_cap": 165_001, "max_fee_cap": 175_000, "loan_amount": 1_700_000},
+        {"min_fee_cap": 175_001, "max_fee_cap": 185_000, "loan_amount": 1_800_000},
+        {"min_fee_cap": 185_001, "max_fee_cap": 195_000, "loan_amount": 1_900_000},
+        {"min_fee_cap": 195_001, "max_fee_cap": None, "loan_amount": 2_000_000},
     ])
 
     # EXISTING CUSTOMER rates: net revenue is 23% of the monthly average
@@ -318,11 +328,9 @@ class Policy:
     # EXISTING CUSTOMER sanction table. Same rules as the new-customer table:
     # inclusive bounds, matched in order, top band open-ended.
     #
-    # The policy document prints 75,001-85,001 / 85,000-95,001 / 95,001-105,000,
-    # which overlap at 85,000, 85,001 and 95,001. They are read as contiguous
-    # bands here, as the same typos in the new-customer table were.
-    # 205,001-300,000 and ">300,000" both sanction 3,000,000, so they are a
-    # single open-ended band.
+    # The table runs in 10,000 steps from 50,000 to 295,000, one 100,000 step of
+    # sanction per step of fee cap. 295,001-300,000 and ">300,000" both sanction
+    # 3,000,000, so they are a single open-ended band.
     existing_loan_eligibility_bands: List[dict] = field(default_factory=lambda: [
         {"min_fee_cap": 50_000, "max_fee_cap": 55_000, "loan_amount": 500_000},
         {"min_fee_cap": 55_001, "max_fee_cap": 65_000, "loan_amount": 600_000},
@@ -330,8 +338,26 @@ class Policy:
         {"min_fee_cap": 75_001, "max_fee_cap": 85_000, "loan_amount": 800_000},
         {"min_fee_cap": 85_001, "max_fee_cap": 95_000, "loan_amount": 900_000},
         {"min_fee_cap": 95_001, "max_fee_cap": 105_000, "loan_amount": 1_000_000},
-        {"min_fee_cap": 105_001, "max_fee_cap": 205_000, "loan_amount": 2_000_000},
-        {"min_fee_cap": 205_001, "max_fee_cap": None, "loan_amount": 3_000_000},
+        {"min_fee_cap": 105_001, "max_fee_cap": 115_000, "loan_amount": 1_100_000},
+        {"min_fee_cap": 115_001, "max_fee_cap": 125_000, "loan_amount": 1_200_000},
+        {"min_fee_cap": 125_001, "max_fee_cap": 135_000, "loan_amount": 1_300_000},
+        {"min_fee_cap": 135_001, "max_fee_cap": 145_000, "loan_amount": 1_400_000},
+        {"min_fee_cap": 145_001, "max_fee_cap": 155_000, "loan_amount": 1_500_000},
+        {"min_fee_cap": 155_001, "max_fee_cap": 165_000, "loan_amount": 1_600_000},
+        {"min_fee_cap": 165_001, "max_fee_cap": 175_000, "loan_amount": 1_700_000},
+        {"min_fee_cap": 175_001, "max_fee_cap": 185_000, "loan_amount": 1_800_000},
+        {"min_fee_cap": 185_001, "max_fee_cap": 195_000, "loan_amount": 1_900_000},
+        {"min_fee_cap": 195_001, "max_fee_cap": 205_000, "loan_amount": 2_000_000},
+        {"min_fee_cap": 205_001, "max_fee_cap": 215_000, "loan_amount": 2_100_000},
+        {"min_fee_cap": 215_001, "max_fee_cap": 225_000, "loan_amount": 2_200_000},
+        {"min_fee_cap": 225_001, "max_fee_cap": 235_000, "loan_amount": 2_300_000},
+        {"min_fee_cap": 235_001, "max_fee_cap": 245_000, "loan_amount": 2_400_000},
+        {"min_fee_cap": 245_001, "max_fee_cap": 255_000, "loan_amount": 2_500_000},
+        {"min_fee_cap": 255_001, "max_fee_cap": 265_000, "loan_amount": 2_600_000},
+        {"min_fee_cap": 265_001, "max_fee_cap": 275_000, "loan_amount": 2_700_000},
+        {"min_fee_cap": 275_001, "max_fee_cap": 285_000, "loan_amount": 2_800_000},
+        {"min_fee_cap": 285_001, "max_fee_cap": 295_000, "loan_amount": 2_900_000},
+        {"min_fee_cap": 295_001, "max_fee_cap": None, "loan_amount": 3_000_000},
     ])
 
     # --- Statement document validity ---------------------------------------

@@ -340,11 +340,22 @@ def _eligibility_at_fee_cap(fee_cap, policy=None, **kw):
     (95_001, 1_000_000),
     (99_999, 1_000_000),
     (100_000, 1_000_000),
-    (175_000, 1_000_000),  # was declined - the 175k-185k "gap" was a typo
-    (175_001, 1_500_000),
-    (180_000, 1_500_000),
-    (250_000, 1_500_000),
-    (250_001, 2_000_000),  # top band was missing entirely
+    (105_000, 1_000_000),
+    (105_001, 1_100_000),  # 10,000 of fee cap per 100,000 of sanction
+    (115_000, 1_100_000),
+    (115_001, 1_200_000),
+    (125_001, 1_300_000),
+    (135_001, 1_400_000),
+    (145_001, 1_500_000),
+    (155_001, 1_600_000),
+    (165_001, 1_700_000),
+    (175_000, 1_700_000),
+    (175_001, 1_800_000),
+    (185_000, 1_800_000),
+    (185_001, 1_900_000),
+    (195_000, 1_900_000),
+    (195_001, 2_000_000),  # 195,001-300,000 and ">300,000" are one band
+    (250_000, 2_000_000),
     (300_000, 2_000_000),
     (300_001, 2_000_000),  # top band is open-ended
     (400_000, 2_000_000),
@@ -413,9 +424,16 @@ def _existing_eligibility_at_fee_cap(fee_cap, emi=0, **kw):
     (95_000, 900_000),
     (95_001, 1_000_000),
     (105_000, 1_000_000),
-    (105_001, 2_000_000),
+    (105_001, 1_100_000),
+    (155_001, 1_600_000),
+    (195_000, 1_900_000),
+    (195_001, 2_000_000),
     (205_000, 2_000_000),
-    (205_001, 3_000_000),
+    (205_001, 2_100_000),
+    (245_001, 2_500_000),
+    (285_001, 2_900_000),
+    (295_000, 2_900_000),
+    (295_001, 3_000_000),  # 295,001-300,000 and ">300,000" are one band
     (300_000, 3_000_000),
     (300_001, 3_000_000),  # ">300,000" is the same 3,000,000 product
     (1_000_000, 3_000_000),
@@ -440,17 +458,17 @@ def test_existing_customer_uses_23_and_20_percent_after_emi():
 
 def test_same_statement_prices_differently_for_new_and_existing():
     # fee cap 100,000 on new rates -> 1,000,000; the same average on existing
-    # rates gives 153,333 -> 2,000,000.
+    # rates gives 153,333 -> 1,500,000.
     new = _eligibility_at_fee_cap(100_000)
     existing = _eligibility_at_fee_cap(100_000, customer_type="existing")
     assert new["loan_amount_eligibility"] == 1_000_000
     assert existing["fee_cap"] == 153_333
-    assert existing["loan_amount_eligibility"] == 2_000_000
+    assert existing["loan_amount_eligibility"] == 1_500_000
 
 
 def test_existing_customer_request_is_capped_at_eligible_amount():
     e = _existing_eligibility_at_fee_cap(250_000, requested_amount=5_000_000)
-    assert e["sanctioned_amount"] == 3_000_000
+    assert e["sanctioned_amount"] == 2_500_000
     assert e["sanction_basis"] == "eligible_amount_capped"
 
 
@@ -603,20 +621,20 @@ def test_sanctioned_amount_is_the_lower_of_requested_and_eligible():
 
     # Asking for less than you qualify for is honoured.
     e = at(120_000, 400_000)
-    assert e["loan_amount_eligibility"] == 1_000_000
+    assert e["loan_amount_eligibility"] == 1_200_000
     assert e["sanctioned_amount"] == 400_000
     assert e["sanction_basis"] == "requested_amount"
 
     # Asking for more is capped at the band.
     e = at(120_000, 5_000_000)
-    assert e["loan_amount_eligibility"] == 1_000_000
-    assert e["sanctioned_amount"] == 1_000_000
+    assert e["loan_amount_eligibility"] == 1_200_000
+    assert e["sanctioned_amount"] == 1_200_000
     assert e["sanction_basis"] == "eligible_amount_capped"
     assert e["requested_amount_cap_applied"] is True
 
     # No request entered: the eligible amount stands.
     e = at(120_000, None)
-    assert e["sanctioned_amount"] == 1_000_000
+    assert e["sanctioned_amount"] == 1_200_000
     assert e["sanction_basis"] == "eligible_amount_no_request"
 
     # Not eligible: nothing is sanctioned, whatever was asked for.

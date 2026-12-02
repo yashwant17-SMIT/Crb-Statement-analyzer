@@ -611,16 +611,19 @@ table is matched on the rounded figure, because the band bounds are whole rupees
 matching an unrounded float put the displayed cap and the matched band out of step at
 every boundary.
 
-Both ends of every band are inclusive. The top band is **open-ended**: any fee cap of
-250,001 RWF or more is eligible for 2,000,000 RWF. A fee cap below 50,000 RWF is not
-eligible. The bands are contiguous and do not overlap; bands
+Both ends of every band are inclusive. The table steps in 10,000 RWF of fee cap per
+100,000 RWF of sanction, from 50,000 -> 500,000 up to 185,001-195,000 -> 1,900,000. The
+top band is **open-ended**: any fee cap of 195,001 RWF or more is eligible for
+2,000,000 RWF (the policy prints 195,001-300,000 and ">300,000" for the same product).
+A fee cap below 50,000 RWF is not eligible. The bands are contiguous and do not overlap; bands
 are still matched in order, so should a future table overlap, the lower sanction wins and
 is reported as `band_overlap_resolved`.
 
 Existing Flow customers (`customer_type=existing`) go through the same steps, but net
 revenue is 23% of net inflow and the fee cap is 20% of net revenue, matched against
-`existing_loan_eligibility_bands` (500,000 up to 3,000,000; a fee cap of 205,001 or more
-sanctions 3,000,000). The policy's gates on on-time-repayment history and completed
+`existing_loan_eligibility_bands`, which steps the same way but runs further: 50,000 ->
+500,000 up to 285,001-295,000 -> 2,900,000, with a fee cap of 295,001 or more sanctioning
+3,000,000. The policy's gates on on-time-repayment history and completed
 facility count are not applied yet.
 
 ### Reconciling against the bureau's own summary
