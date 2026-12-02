@@ -9,6 +9,11 @@ working dataset, not just a printout:
                       Key figures as typed columns, plus columns the
                       underwriters own (decision, approved amount, comments)
                       that this module never writes to after the row is added.
+    Summary           The same assessments in the credit-risk MIS layout,
+                      column for column, so the monthly figures, transaction
+                      counts and ratios can be pivoted without re-keying
+                      them. Cust ID, business type and business group come
+                      off the intake sheet; nothing else on it is typed.
     Monthly revenue   One row per statement month     } long format, keyed by
     Bureau accounts   One row per open bureau account } Assessment ID, so they
     Findings          One row per risk finding        } filter and pivot across
@@ -202,8 +207,87 @@ DETAIL_TABS: dict[str, list[Col]] = {
         Col("Finding", width=300), Col("Detail", width=520),
     ],
 }
+# ---------------------------------------------------------------------------
+# The Summary tab: one row per assessment, in the ops MIS layout.
+#
+# The Register is the workbook's own record. This tab is the credit-risk MIS
+# sheet, column for column, so the figures can be read and pivoted without
+# re-keying them. Three of its columns (Cust ID, Business Type, Broad business
+# groups) are not engine figures at all: they are read off the intake sheet and
+# passed through, and stay empty for an assessment run from the console.
+#
+# "Current" is filled by one formula from the Register, keyed on the
+# Assessment ID that sits in the last column, so a re-assessed customer's
+# earlier rows grey out here exactly as they do on the detail tabs.
+# ---------------------------------------------------------------------------
+SUMMARY = "Summary"
+SUMMARY_COLS = [
+    Col("S.no", width=60),
+    Col("Cust ID", width=100),
+    Col("Customer Name", width=210),
+    Col("TYPE of customer", width=110),
+    Col("National ID", width=150),
+    Col("Type of Statement", width=150),
+    Col("CRB", width=70),
+    Col("Status", width=110),
+    Col("Amount Sanctioned", "int", 130),
+    Col("Business Type", width=150),
+    Col("Broad business groups", width=150),
+    Col("Monthly EMI (RWF)", "int", 120),
+    Col("Net inflow (RWF)", "int", 120),
+    Col("net revenue (RWF)", "int", 120),
+    Col("Fee cap (RWF)", "int", 110),
+    Col("Requested (RWF)", "int", 120),
+    Col("Eligible (RWF)", "int", 120),
+    Col("Sanctioned (RWF)", "int", 120),
+    Col("Total transactions", "int", 100),
+    Col("Total Inflow transactions considered", "int", 140),
+    Col("Total Distinct senders", "int", 110),
+    Col("Large inflows excluded (≥1M)", "int", 130),
+    Col("Loan inflows", "int", 110),
+    Col("(−) Bank / e-wallet credits", "int", 140),
+    Col("inflow %", "pct", 80),
+    Col("Outflow Transactions", "int", 110),
+    Col("Outflow %", "pct", 80),
+    Col("Gross Inflows (90 days)", "int", 130),
+    Col("Net Inflows (90 days)", "int", 130),
+    Col("net inflow/gross inflow", "pct", 120),
+    Col("Average Net Inflow per transaction", "int", 140),
+    Col("Net Inflows Per month", "int", 125),
+    Col("Net Inflows Per day", "int", 115),
+    Col("Inflow vs Ticket size", "float", 115),
+    Col("Open bureau balance (RWF)", "int", 140),
+    Col("Bureau arrears (RWF)", "int", 130),
+    Col("Severe risk finding", width=320),
+    Col("Current", width=80),
+    Col("Assessment ID", width=170),
+    # Empty on an assessment. Filled only on a row that stands in for a
+    # customer the engine could not assess at all, so the tab can carry every
+    # applicant and say what is wrong with the ones it has no figures for,
+    # rather than leaving them off and looking complete.
+    Col("Not assessed because", width=360),
+]
+
+# The statement formats, named as a person would say them. Unknown formats
+# fall back to the key itself rather than being reported as a blank.
+STATEMENT_TYPES = {
+    "mtn_momo_v1": "MTN MoMo - app statement",
+    "mtn_momo_excel_v1": "MTN MoMo - spreadsheet export",
+    "mtn_momo_portal_v1": "MTN MoMo - portal export",
+    "bk_statement_v1": "Bank of Kigali - account statement",
+    "bk_branch_statement_v1": "Bank of Kigali - branch statement",
+    "combined": "Combined (several statements)",
+}
+# The intake sheet's own cells, read off the row and carried through to the
+# pass-through columns above. Ledger derives none of them.
+INTAKE_CELLS = ("sno", "cust_id", "business_type", "business_group", "statement_type")
+
 # Fixed sheet IDs let the tabs be created and formatted in one atomic request.
-TAB_IDS = {REGISTER: 910001, "Monthly revenue": 910002, "Bureau accounts": 910003, "Findings": 910004}
+TAB_IDS = {REGISTER: 910001, SUMMARY: 910005, "Monthly revenue": 910002,
+           "Bureau accounts": 910003, "Findings": 910004}
+# Every tab this module writes, with the columns it is built from.
+DATA_TABS: dict[str, list[Col]] = {REGISTER: REGISTER_COLS, SUMMARY: SUMMARY_COLS,
+                                   **DETAIL_TABS}
 
 
 def _col_letter(i: int) -> str:
@@ -328,6 +412,114 @@ def detail_rows(aid: str, title: str, crb: Optional[dict],
         f_rows.append(key + ["Edge case", _human(i.get("severity")), i.get("code"), i.get("title"),
                              i.get("detail")])
     return out
+
+
+def _share(part: Any, whole: Any) -> Optional[Pct]:
+    """part / whole as a percentage, or None when either side is missing."""
+    if part is None or not whole:
+        return None
+    return Pct(part / whole)
+
+
+def _over(part: Any, whole: Any) -> Optional[int]:
+    """part / whole as a whole number of RWF, or None when it cannot be taken."""
+    if part is None or not whole:
+        return None
+    return int(round(part / whole))
+
+
+_DECISIONS = {"approved": "Approved", "rejected": "Rejected", "on_hold": "On hold"}
+
+
+def _severe(crb: Optional[dict], report: Optional[dict]) -> Optional[str]:
+    """The findings that stop the application, one short phrase each."""
+    titles = [f.get("title") for f in (crb or {}).get("findings") or []
+              if f.get("severity") == "blocking"]
+    titles += [f.get("title") for f in (report or {}).get("red_flags") or []
+               if f.get("severity") == "severe"]
+    seen = list(dict.fromkeys(t for t in titles if t))
+    return "; ".join(seen) or None
+
+
+def summary_row(aid: str, crb: Optional[dict], report: Optional[dict],
+                intake: Optional[dict] = None) -> list[Any]:
+    """One MIS row for the Summary tab.
+
+    `intake` carries the intake sheet's own cells (S.no, Cust ID, business
+    type and group, and the Ledger decision written back to the row). An
+    assessment run from the console has none of them, and those cells stay
+    empty rather than being guessed at.
+    """
+    crb, report, intake = crb or {}, report or {}, intake or {}
+    a, g, e = crb.get("applicant") or {}, crb.get("gate") or {}, crb.get("exposure") or {}
+    acc, meta = report.get("account") or {}, report.get("meta") or {}
+    s = report.get("summary") or {}
+    t, el = s.get("totals") or {}, s.get("loan_eligibility") or {}
+    d = report.get("disclosures") or {}
+
+    total_txns = d.get("total_transaction_count")
+    counted = d.get("counted_inflow_count")
+    net_period = t.get("net_revenue")
+    per_month = el.get("average_monthly_net_revenue")
+    # The days the statement actually covers. A report written before the
+    # freshness block existed has none, so the monthly rows answer instead.
+    period_days = (acc.get("freshness") or {}).get("period_days") or sum(
+        r.get("days_covered") or 0 for r in s.get("rows") or [])
+    requested = meta.get("requested_amount") or el.get("requested_amount")
+    fmt = acc.get("source_format")
+
+    values = {
+        "S.no": intake.get("sno"),
+        "Cust ID": intake.get("cust_id"),
+        "Customer Name": a.get("names") or acc.get("customer"),
+        "TYPE of customer": _human(meta.get("customer_type") or el.get("customer_type")),
+        "National ID": a.get("national_id"),
+        # What the ops sheet calls it (Personal, Merchant, Agent) when its own
+        # column says, else the format the parser recognised.
+        "Type of Statement": (intake.get("statement_type")
+                              or (STATEMENT_TYPES.get(fmt, _human(fmt)) if report else None)),
+        "CRB": g.get("band"),
+        # The decision Ledger wrote back to the intake row when there is one;
+        # from the console there is no decision yet, only the eligibility.
+        "Status": _DECISIONS.get(intake.get("decision") or "", _human(el.get("status"))),
+        "Amount Sanctioned": el.get("sanctioned_amount"),
+        "Business Type": intake.get("business_type"),
+        "Broad business groups": intake.get("business_group"),
+        # The eligibility chain, as the console shows it: average monthly net
+        # revenue less the bureau EMI, then the policy rate, then the fee cap.
+        "Monthly EMI (RWF)": el.get("monthly_emi", e.get("scheduled_monthly_payments")),
+        "Net inflow (RWF)": el.get("net_inflow"),
+        "net revenue (RWF)": el.get("net_revenue"),
+        "Fee cap (RWF)": el.get("fee_cap"),
+        "Requested (RWF)": requested,
+        "Eligible (RWF)": el.get("loan_amount_eligibility"),
+        "Sanctioned (RWF)": el.get("sanctioned_amount"),
+        "Total transactions": total_txns,
+        "Total Inflow transactions considered": counted,
+        "Total Distinct senders": d.get("distinct_senders_total"),
+        "Large inflows excluded (≥1M)": t.get("large_transactions"),
+        "Loan inflows": t.get("loan_inflows"),
+        "(−) Bank / e-wallet credits": t.get("institutional_credits"),
+        "inflow %": _share(d.get("inflow_count"), total_txns),
+        "Outflow Transactions": d.get("outflow_count"),
+        "Outflow %": _share(d.get("outflow_count"), total_txns),
+        "Gross Inflows (90 days)": t.get("gross_inflows"),
+        "Net Inflows (90 days)": net_period,
+        "net inflow/gross inflow": _share(net_period, t.get("gross_inflows")),
+        "Average Net Inflow per transaction": _over(net_period, counted),
+        "Net Inflows Per month": per_month,
+        "Net Inflows Per day": _over(net_period, period_days),
+        # How many times the month's net inflow covers the amount asked for.
+        "Inflow vs Ticket size": (round(per_month / requested, 2)
+                                  if per_month is not None and requested else None),
+        "Open bureau balance (RWF)": e.get("total_open_balance"),
+        "Bureau arrears (RWF)": e.get("total_arrears"),
+        "Severe risk finding": _severe(crb, report),
+        "Current": None,        # each row looks itself up in the Register
+        "Assessment ID": aid,
+        "Not assessed because": None,
+    }
+    return [values.get(c.header) for c in SUMMARY_COLS]
 
 
 # ---------------------------------------------------------------------------
@@ -1061,15 +1253,39 @@ def _outcome_color(crb: Optional[dict], report: Optional[dict]) -> dict:
     return WARN
 
 
+def _key_col(cols: list[Col]) -> int:
+    """Where this tab keeps the Assessment ID the Register is looked up by."""
+    return next(i for i, c in enumerate(cols) if c.header == "Assessment ID")
+
+
+def _current_formula(cols: list[Col]) -> Formula:
+    """Each row looks its own Assessment ID up in the Register.
+
+    Written into every row rather than once in the header. A spilling array
+    formula there is one row out of step whenever the tab is created in one
+    request and appended to in the next: the spill starts at row 2 before any
+    row has landed, which is itself content, so the first appended row goes to
+    row 3 and the whole column sits one row above its data. ROW() makes this
+    one row-independent, so the same text is right in every cell.
+    """
+    key = _col_letter(_key_col(cols))
+    last = _col_letter(CURRENT_COL)
+    return Formula(f"=IFERROR(VLOOKUP(INDEX(${key}:${key},ROW()),"
+                   f"'{REGISTER}'!$A:${last},{CURRENT_COL + 1},FALSE),\"\")")
+
+
 def _data_tab_setup(name: str, cols: list[Col]) -> list[dict]:
     """Create one data tab with its header, formats, filter and guard rails."""
     gid = TAB_IDS[name]
     n = len(cols)
     index = list(TAB_IDS).index(name)
+    # The columns that name the row, kept in view while the sheet scrolls
+    # right: the Register's key, the Summary's S.no / Cust ID / name.
+    frozen = {REGISTER: 3, SUMMARY: 3}.get(name, 1)
     ops: list[dict] = [{"addSheet": {"properties": {
         "sheetId": gid, "title": name, "index": index,
         "gridProperties": {"rowCount": 1000, "columnCount": n, "frozenRowCount": 1,
-                           "frozenColumnCount": 3 if name == REGISTER else 1},
+                           "frozenColumnCount": frozen},
         "tabColor": NAVY}}}]
 
     header_cells = []
@@ -1077,15 +1293,7 @@ def _data_tab_setup(name: str, cols: list[Col]) -> list[dict]:
         fmt = {**STYLE["head"], "textFormat": _text(10, True, _rgb("#FFFFFF")),
                "backgroundColor": _rgb("#5B6B7C") if c.human else NAVY,
                "verticalAlignment": "MIDDLE", "wrapStrategy": "WRAP"}
-        if name != REGISTER and c.header == "Current":
-            # One formula fills the whole column from the Register.
-            last = _col_letter(CURRENT_COL)
-            # FILTER keeps the spill to rows that have data, so appended rows
-            # still land directly under the last assessment.
-            value = Formula(f'={{"Current";ARRAYFORMULA(IFERROR(VLOOKUP(FILTER(A2:A,A2:A<>""),'
-                            f"'{REGISTER}'!A:{last},{CURRENT_COL + 1},FALSE),\"\"))}}")
-        else:
-            value = c.header
+        value = c.header
         header_cells.append(_cell_data(value, fmt))
     ops.append({"updateCells": {
         "range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 1,
@@ -1123,7 +1331,7 @@ def _data_tab_setup(name: str, cols: list[Col]) -> list[dict]:
                                       "values": [{"userEnteredValue": "=AND($A2<>\"\",ISEVEN(ROW()))"}]},
                         "format": {"backgroundColor": _rgb("#F7F9FB")}}}}})
     # Superseded assessments read as greyed out.
-    cur = _col_letter(CURRENT_COL if name == REGISTER else 1)
+    cur = _col_letter(next(i for i, c in enumerate(cols) if c.header == "Current"))
     ops.append({"addConditionalFormatRule": {"index": 0, "rule": {
         "ranges": [{**body, "startColumnIndex": 0, "endColumnIndex": n}],
         "booleanRule": {"condition": {"type": "CUSTOM_FORMULA",
@@ -1138,6 +1346,13 @@ def _data_tab_setup(name: str, cols: list[Col]) -> list[dict]:
 
     if name == REGISTER:
         ops += _register_rules(gid, cols)
+    elif name == SUMMARY:
+        # The ops sheet reads the decision at a glance, in its own colours.
+        col = next(i for i, c in enumerate(cols) if c.header == "Status")
+        for text, fg, bg in (("Approved", GOOD, GOOD_BG), ("Eligible", GOOD, GOOD_BG),
+                             ("Rejected", BAD, BAD_BG), ("Not eligible", BAD, BAD_BG),
+                             ("On hold", WARN, WARN_BG), ("Not assessed", WARN, WARN_BG)):
+            ops.append(_text_rule(gid, col, text, fg, bg))
     elif name == "Findings":
         for text, fg, bg in (("Severe", BAD, BAD_BG), ("Blocking", BAD, BAD_BG), ("High", BAD, BAD_BG),
                              ("Elevated", WARN, WARN_BG), ("Warning", WARN, WARN_BG),
@@ -1199,7 +1414,13 @@ def _append(gid: int, cols: list[Col], rows: list[list[Any]]) -> dict:
         "Decision date": {"condition": {"type": "DATE_IS_VALID"}, "strict": True},
     }
 
+    # The Register states Current outright; every other keyed tab leaves it
+    # empty and takes it from there.
+    keyed = any(c.header == "Assessment ID" for c in cols)
+
     def cell(c: Col, v: Any) -> dict:
+        if keyed and c.header == "Current" and v in (None, ""):
+            v = _current_formula(cols)
         v = _cell(v)
         out: dict = {"userEnteredValue": _value(v)} if v not in ("", None) else {}
         fmt: dict = {"verticalAlignment": "TOP"}
@@ -1280,8 +1501,7 @@ def _ensure_data_tabs(session, tabs: dict[str, int]) -> None:
     missing = [n for n in TAB_IDS if n.casefold() not in tabs]
     if not missing:
         return
-    cols = {REGISTER: REGISTER_COLS, **DETAIL_TABS}
-    ops = [op for n in missing for op in _data_tab_setup(n, cols[n])]
+    ops = [op for n in missing for op in _data_tab_setup(n, DATA_TABS[n])]
     try:
         _batch(session, ops)
     except SheetsError as exc:
@@ -1323,7 +1543,8 @@ def _superseded(session, title: str) -> list[int]:
 
 
 def _assessment_ops(gid: int, lay: Layout, stale: list[int], aid: str, at: datetime,
-                    title: str, crb: Optional[dict], report: Optional[dict]) -> list[dict]:
+                    title: str, crb: Optional[dict], report: Optional[dict],
+                    intake: Optional[dict] = None) -> list[dict]:
     """The customer tab, the superseded marks, and the appended data rows."""
     ops = _report_requests(gid, lay)
     ops.append({"updateSheetProperties": {
@@ -1336,6 +1557,8 @@ def _assessment_ops(gid: int, lay: Layout, stale: list[int], aid: str, at: datet
         "fields": "userEnteredValue"}} for r in stale]
     ops.append(_append(TAB_IDS[REGISTER], REGISTER_COLS,
                        [register_row(aid, at, title, gid, crb, report)]))
+    ops.append(_append(TAB_IDS[SUMMARY], SUMMARY_COLS,
+                       [summary_row(aid, crb, report, intake)]))
     for name, rows in detail_rows(aid, title, crb, report).items():
         if rows:
             ops.append(_append(TAB_IDS[name], DETAIL_TABS[name], rows))
@@ -1352,7 +1575,8 @@ def _customer_tab_ops(gid: int, title: str) -> list[dict]:
 
 
 def plan(crb: Optional[dict], report: Optional[dict], files: Optional[dict],
-         tabs: dict[str, int], register: list[tuple[str, str]]) -> dict:
+         tabs: dict[str, int], register: list[tuple[str, str]],
+         intake: Optional[dict] = None) -> dict:
     """save() as one batchUpdate, for a caller that writes it with its own access.
 
     `tabs` is the results workbook's tab titles -> sheet IDs, and `register`
@@ -1369,8 +1593,8 @@ def plan(crb: Optional[dict], report: Optional[dict], files: Optional[dict],
     lay = build_layout(crb, report, files, aid, at)
     have = {t.casefold(): g for t, g in tabs.items()}
 
-    cols = {REGISTER: REGISTER_COLS, **DETAIL_TABS}
-    ops = [op for n in TAB_IDS if n.casefold() not in have for op in _data_tab_setup(n, cols[n])]
+    ops = [op for n in TAB_IDS if n.casefold() not in have
+           for op in _data_tab_setup(n, DATA_TABS[n])]
     created = title.casefold() not in have
     if created:
         taken = set(have.values()) | set(TAB_IDS.values())
@@ -1383,7 +1607,7 @@ def plan(crb: Optional[dict], report: Optional[dict], files: Optional[dict],
     key = title.casefold()
     stale = [i + 1 for i, (name, current) in enumerate(register)
              if (name or "").casefold() == key and current == "yes"]
-    ops += _assessment_ops(gid, lay, stale, aid, at, title, crb, report)
+    ops += _assessment_ops(gid, lay, stale, aid, at, title, crb, report, intake)
     return {"ops": ops, "gid": gid, "tab": title, "created": created,
             "superseded": len(stale), "assessment_id": aid}
 
@@ -1392,7 +1616,8 @@ def new_assessment_id(at: datetime) -> str:
     return f"A{at:%Y%m%d-%H%M%S}-{secrets.token_hex(2).upper()}"
 
 
-def save(crb: Optional[dict], report: Optional[dict], files: Optional[dict] = None) -> dict:
+def save(crb: Optional[dict], report: Optional[dict], files: Optional[dict] = None,
+         intake: Optional[dict] = None) -> dict:
     """Record one assessment: a Register row, its detail rows, and the customer tab."""
     if not configured():
         raise SheetsError("Google Sheets export is not configured on this server.")
@@ -1411,7 +1636,7 @@ def save(crb: Optional[dict], report: Optional[dict], files: Optional[dict] = No
         gid, created = _customer_tab(session, tabs, title)
         stale = _superseded(session, title)
 
-        _batch(session, _assessment_ops(gid, lay, stale, aid, at, title, crb, report))
+        _batch(session, _assessment_ops(gid, lay, stale, aid, at, title, crb, report, intake))
 
     return {
         "assessment_id": aid,
@@ -1420,4 +1645,5 @@ def save(crb: Optional[dict], report: Optional[dict], files: Optional[dict] = No
         "superseded": len(stale),
         "url": spreadsheet_url(gid),
         "register_url": spreadsheet_url(TAB_IDS[REGISTER]),
+        "summary_url": spreadsheet_url(TAB_IDS[SUMMARY]),
     }

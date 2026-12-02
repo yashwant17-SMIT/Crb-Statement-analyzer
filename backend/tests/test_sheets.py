@@ -91,6 +91,66 @@ def test_register_row_matches_its_columns():
     assert by["Customer"] == '=HYPERLINK("#gid=9","T")'
 
 
+def test_summary_row_matches_its_columns_and_the_mis_layout():
+    row = sheets.summary_row("A1", CRB, REPORT,
+                             {"sno": "352", "cust_id": "C-99", "business_type": "Retail shop",
+                              "business_group": "Trade", "decision": "on_hold"})
+    assert len(row) == len(sheets.SUMMARY_COLS)
+    by = dict(zip((c.header for c in sheets.SUMMARY_COLS), row))
+    t, el = REPORT["summary"]["totals"], REPORT["summary"]["loan_eligibility"]
+    d = REPORT["disclosures"]
+
+    # The intake sheet's own cells, carried through exactly as typed.
+    assert (by["S.no"], by["Cust ID"]) == ("352", "C-99")
+    assert (by["Business Type"], by["Broad business groups"]) == ("Retail shop", "Trade")
+    # The decision Ledger wrote back to the row, not the raw eligibility.
+    assert by["Status"] == "On hold"
+    # The eligibility chain, in the order the MIS sheet reads it.
+    assert by["Net inflow (RWF)"] == el["net_inflow"]
+    assert by["net revenue (RWF)"] == el["net_revenue"]
+    assert by["Fee cap (RWF)"] == el["fee_cap"]
+    # The statement figures, straight off the report.
+    assert by["Gross Inflows (90 days)"] == t["gross_inflows"]
+    assert by["Net Inflows (90 days)"] == t["net_revenue"]
+    assert by["Total transactions"] == d["total_transaction_count"]
+    assert by["Total Distinct senders"] == d["distinct_senders_total"]
+    assert by["Outflow Transactions"] == d["outflow_count"]
+    assert by["Assessment ID"] == "A1" and by["Current"] is None
+
+
+def test_summary_ratios_are_real_percentages_not_text():
+    by = dict(zip((c.header for c in sheets.SUMMARY_COLS),
+                  sheets.summary_row("A1", CRB, REPORT)))
+    t, d = REPORT["summary"]["totals"], REPORT["disclosures"]
+    assert isinstance(by["inflow %"], sheets.Pct)
+    assert by["inflow %"] == pytest.approx(d["inflow_count"] / d["total_transaction_count"])
+    assert by["Outflow %"] == pytest.approx(d["outflow_count"] / d["total_transaction_count"])
+    assert by["net inflow/gross inflow"] == pytest.approx(t["net_revenue"] / t["gross_inflows"])
+    assert by["Average Net Inflow per transaction"] == round(
+        t["net_revenue"] / d["counted_inflow_count"])
+    # Days covered stand in where an older report has no freshness block.
+    days = sum(r["days_covered"] for r in REPORT["summary"]["rows"])
+    assert by["Net Inflows Per day"] == round(t["net_revenue"] / days)
+
+
+def test_summary_row_survives_a_bureau_only_assessment():
+    by = dict(zip((c.header for c in sheets.SUMMARY_COLS), sheets.summary_row("A1", CRB, None)))
+    assert by["CRB"] == CRB["gate"]["band"]
+    assert by["Open bureau balance (RWF)"] == CRB["exposure"]["total_open_balance"]
+    # Nothing is invented for the statement half, and no division blows up.
+    for header in ("Type of Statement", "Gross Inflows (90 days)", "inflow %",
+                   "Net Inflows Per day", "Inflow vs Ticket size", "S.no", "Cust ID"):
+        assert by[header] is None, header
+
+
+def test_summary_current_formula_keys_on_the_assessment_id_column():
+    key = sheets._col_letter(sheets._key_col(sheets.SUMMARY_COLS))
+    formula = sheets._current_formula(sheets.SUMMARY_COLS)
+    assert f"INDEX(${key}:${key},ROW())" in formula
+    assert f"'Register'!$A:${sheets._col_letter(sheets.CURRENT_COL)}" in formula
+    assert f",{sheets.CURRENT_COL + 1},FALSE" in formula
+
+
 def test_detail_rows_are_long_format_and_keyed():
     out = sheets.detail_rows("A1", "T", CRB, REPORT)
     assert len(out["Monthly revenue"]) == len(REPORT["summary"]["rows"])
@@ -103,11 +163,35 @@ def test_detail_rows_are_long_format_and_keyed():
 
 
 def test_current_formula_points_at_the_register_current_column():
-    ops = sheets._data_tab_setup("Findings", sheets.DETAIL_TABS["Findings"])
-    header = next(o["updateCells"] for o in ops if "updateCells" in o)
-    formula = header["rows"][0]["values"][1]["userEnteredValue"]["formulaValue"]
-    assert f"'Register'!A:{sheets._col_letter(sheets.CURRENT_COL)}" in formula
-    assert f",{sheets.CURRENT_COL + 1},FALSE" in formula and "FILTER(A2:A" in formula
+    formula = sheets._current_formula(sheets.DETAIL_TABS["Findings"])
+    assert f"'Register'!$A:${sheets._col_letter(sheets.CURRENT_COL)}" in formula
+    assert f",{sheets.CURRENT_COL + 1},FALSE" in formula and "INDEX($A:$A,ROW())" in formula
+
+
+def test_the_current_column_cannot_drift_out_of_step_with_its_rows():
+    """Regression: one array formula in the header sat a row above its data.
+
+    It spilled from row 2 whether or not a row had landed, and that spilled
+    cell pushed the first appended row down to row 3. Written per row, the
+    same text is correct wherever the row ends up.
+    """
+    for name, cols in sheets.DATA_TABS.items():
+        ops = sheets._data_tab_setup(name, cols)
+        header = next(o["updateCells"] for o in ops if "updateCells" in o)
+        for c, cell in zip(cols, header["rows"][0]["values"]):
+            assert cell["userEnteredValue"] == {"stringValue": c.header}, (name, c.header)
+
+    rows = sheets.detail_rows("A1", "T", CRB, REPORT)["Findings"]
+    cells = sheets._append(1, sheets.DETAIL_TABS["Findings"], rows)["appendCells"]["rows"]
+    for row in cells:
+        assert row["values"][1]["userEnteredValue"]["formulaValue"] == \
+            sheets._current_formula(sheets.DETAIL_TABS["Findings"])
+
+    # The Register states its own Current and must not be given the formula.
+    reg = sheets._append(1, sheets.REGISTER_COLS,
+                         [sheets.register_row("A1", AT, "T", 9, CRB, REPORT)])
+    cur = reg["appendCells"]["rows"][0]["values"][sheets.CURRENT_COL]
+    assert cur["userEnteredValue"] == {"stringValue": "yes"}
 
 
 def test_appended_rows_carry_formats_and_the_decision_dropdown():

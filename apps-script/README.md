@@ -26,6 +26,7 @@ Sheets export lays it out:
 | Tab | Contents |
 |---|---|
 | **Register** | One row per assessment, never overwritten, with underwriter columns (decision dropdown, approved amount, underwriter, date, comments). Re-assessing a customer marks their earlier rows `Current = no`. |
+| **Summary** | The same assessments in the credit-risk MIS layout: the eligibility chain, the transaction counts, the inflow and outflow ratios, the bureau exposure and the severe findings, one row per assessment. Cust ID, Business Type and Broad business groups are copied from the intake row; every other cell is computed. |
 | **Monthly revenue**, **Bureau accounts**, **Findings** | One row per month, account or finding, keyed by Assessment ID. |
 | **`<applicant> · <national ID>`** | The formatted report for the customer's latest assessment. |
 
@@ -70,6 +71,9 @@ looks for it in the top 15 rows.
 | Provider *(optional)* | Provider, Statement provider: `MTN MoMo` or `Bank of Kigali`. Empty means detect. |
 | National ID *(optional)* | National ID, ID number, NID, ID Copy: while the server's `CRB_PASSWORD_NID_LENGTH` is set, its first 13 digits are tried on a locked bureau PDF |
 | CRB password *(optional)* | CRB password, CRB report password, Bureau password, PDF password: only for a locked bureau PDF. Anyone who can see the sheet can read it. |
+| Cust ID *(optional)* | Cust ID, Customer ID, Customer no, Client ID: copied to the Summary tab as typed. Ledger has none of its own. |
+| Business Type *(optional)* | Business type, Type of business, Nature of business: copied to the Summary tab. |
+| Broad business groups *(optional)* | Broad business groups, Business group, Business segment: copied to the Summary tab. |
 
 Links can be pasted URLs, hyperlinked text, `=HYPERLINK(...)` or Drive smart
 chips (read through the Sheets API). Only Google Drive file links are used.

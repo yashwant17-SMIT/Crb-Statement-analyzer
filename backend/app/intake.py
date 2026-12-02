@@ -156,8 +156,19 @@ def parse_state(raw: Any) -> tuple[dict[str, int], list[tuple[str, str]]]:
 
 
 def for_sheet(out: dict, files: dict, tabs: dict[str, int],
-              register: list[tuple[str, str]]) -> dict:
-    """The row's status and result, and the results-workbook write."""
+              register: list[tuple[str, str]], row: Optional[dict] = None) -> dict:
+    """The row's status and result, and the results-workbook write.
+
+    `row` is the intake row's own cells (S.no, Cust ID, business type and
+    group). They are not engine figures: they are carried straight through to
+    the Summary tab so the MIS sheet does not have to be re-keyed. The
+    decision this run reached goes with them, so the Summary reads the same
+    Approved / Rejected / On hold as the intake row.
+    """
     status, result = outcome(out)
-    return {"status": status, "result": result, "row": decision(out),
-            "results": sheets.plan(out["credit_bureau"], out.get("statement"), files, tabs, register)}
+    verdict = decision(out)
+    passthrough = {k: (row or {}).get(k) for k in sheets.INTAKE_CELLS}
+    passthrough["decision"] = verdict["decision"]
+    return {"status": status, "result": result, "row": verdict,
+            "results": sheets.plan(out["credit_bureau"], out.get("statement"), files, tabs,
+                                   register, intake=passthrough)}

@@ -16,6 +16,9 @@ _TYPES = {
     "new": "new", "new customer": "new", "first time": "new", "first-time": "new",
     "existing": "existing", "existing customer": "existing", "repeat": "existing",
     "returning": "existing", "old": "existing",
+    # An upgrade is a customer already on the book asking for a larger
+    # facility, so it takes the existing-customer rates (credit, 1 Dec 2026).
+    "upgrade": "existing", "upgrade customer": "existing",
 }
 
 

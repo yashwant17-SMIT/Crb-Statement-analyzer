@@ -159,10 +159,48 @@ def test_the_response_is_the_results_workbook_write(engine):
     body = post().json()
     res = body["results"]
     added = {op["addSheet"]["properties"]["title"] for op in res["ops"] if "addSheet" in op}
-    assert {"Register", "Monthly revenue", "Bureau accounts", "Findings", res["tab"]} == added
+    assert {*sheets.TAB_IDS, res["tab"]} == added
     assert res["created"] is True and res["superseded"] == 0
-    assert any("appendCells" in op and op["appendCells"]["sheetId"] == sheets.TAB_IDS["Register"]
-               for op in res["ops"])
+    for tab in ("Register", "Summary"):
+        assert any("appendCells" in op and op["appendCells"]["sheetId"] == sheets.TAB_IDS[tab]
+                   for op in res["ops"]), tab
+
+
+def test_an_upgrade_is_an_existing_customer(engine):
+    """Ops write "Upgrade" for a customer on the book asking for more."""
+    from app import intake_fields
+    assert intake_fields.customer_type("Upgrade") == "existing"
+    assert intake_fields.customer_type(" upgrade customer ") == "existing"
+    engine["gate"](True)
+    assert post(customer_type="Upgrade").status_code == 200
+    assert engine["kw"]["customer_type"] == "existing"
+
+
+def test_the_sheets_own_cells_reach_the_summary_tab(engine):
+    """Cust ID and the business columns are the sheet's, not the engine's."""
+    engine["gate"](True)
+    res = post(sno="7", cust_id="C-42", business_type="Hardware shop",
+               business_group="Trade").json()["results"]
+    append = next(op["appendCells"] for op in res["ops"]
+                  if "appendCells" in op and op["appendCells"]["sheetId"] == sheets.TAB_IDS["Summary"])
+    values = append["rows"][0]["values"]
+    by = {c.header: v.get("userEnteredValue", {}).get("stringValue")
+          for c, v in zip(sheets.SUMMARY_COLS, values)}
+    assert by["S.no"] == "7" and by["Cust ID"] == "C-42"
+    assert by["Business Type"] == "Hardware shop" and by["Broad business groups"] == "Trade"
+    # A severe statement finding holds the row, and the Summary says the same.
+    assert by["Status"] == "On hold" and by["Assessment ID"] == res["assessment_id"]
+
+
+def test_a_sheet_without_the_mis_columns_still_assesses(engine):
+    """Those columns are optional: an older intake sheet has none of them."""
+    engine["gate"](True)
+    res = post().json()["results"]
+    append = next(op["appendCells"] for op in res["ops"]
+                  if "appendCells" in op and op["appendCells"]["sheetId"] == sheets.TAB_IDS["Summary"])
+    by = dict(zip((c.header for c in sheets.SUMMARY_COLS), append["rows"][0]["values"]))
+    for header in ("S.no", "Cust ID", "Business Type", "Broad business groups"):
+        assert "userEnteredValue" not in by[header], header
 
 
 def test_a_reassessed_customer_supersedes_their_register_row(engine):

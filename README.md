@@ -231,6 +231,35 @@ months covering 28+ days.
 **`parse_complete`** compares rows recovered against the count the statement
 declares in its own header. If it is `false`, reconcile before using any figure.
 
+**The Summary tab.** Alongside the Register, the export writes one MIS row per
+assessment to a **Summary** tab: the eligibility chain, the transaction counts
+and distinct senders, the inflow and outflow shares, the per-month and per-day
+figures, the bureau exposure and the severe findings. Three columns are not
+Ledger's — Cust ID, Business Type and Broad business groups come off the intake
+sheet and are copied through as typed; from the console they stay empty.
+Assessments made before the tab existed are put there once by
+`tools/summary_backfill.py`, which rebuilds each row from what was already
+recorded — the Register, the Monthly revenue and Findings tabs (both keyed by
+Assessment ID, so they cover superseded assessments too), each customer's
+formatted tab, the JSON archive where `ASSESSMENTS_DIR` holds one, and the ops
+queue for the cells Ledger does not have. Preview it first; it writes nothing
+until you drop `--dry-run`:
+
+```bash
+python3 tools/summary_backfill.py --oauth --dry-run --current-only \
+  --results <results workbook URL> \
+  --intake <ops queue URL> --intake-tab '<the queue tab>' \
+  --csv /tmp/summary.csv
+```
+
+`--oauth` signs in as a person through the browser (the service account is
+used instead when `GOOGLE_SERVICE_ACCOUNT_FILE` is set); `--current-only`
+writes one row per customer rather than one per assessment. It prints how many
+cells each column could be filled from, and leaves a cell empty rather than
+guess: **Outflow Transactions** and **Outflow %** were never written to the
+workbook, so they come back only from the JSON archive. Run it again at any
+time — an Assessment ID already on the tab is skipped.
+
 **Stateless by default.** Uploaded PDFs are never written to disk. The two
 optional exports are the only results that outlive a request: Google Sheets,
 and the JSON archive when `ASSESSMENTS_DIR` is set. Each archive file is a full

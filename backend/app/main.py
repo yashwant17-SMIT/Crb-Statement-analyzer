@@ -741,7 +741,7 @@ async def intake_assess(request: Request):
             "error": "unauthorised",
             "message": "Missing or wrong X-Intake-Token. Check LEDGER_TOKEN in the script properties."})
 
-    form = await request.form(max_files=MAX_STATEMENT_FILES + 1, max_fields=20)
+    form = await request.form(max_files=MAX_STATEMENT_FILES + 1, max_fields=30)
     crb_file = form.get("crb_file")
     if not isinstance(crb_file, FormFile):
         raise HTTPException(status_code=422, detail={
@@ -782,14 +782,18 @@ async def intake_assess(request: Request):
 
     files = {"crb": crb_file.filename,
              "statement": ", ".join(f.filename for f in statement_files)}
-    body = intake.for_sheet(out, files, tabs, register)
+    # The sheet's own cells, carried through to the Summary tab as they were
+    # typed. The engine does not know a customer ID or a business type and
+    # does not try to derive one.
+    row_cells = {k: text(k) for k in sheets.INTAKE_CELLS}
+    body = intake.for_sheet(out, files, tabs, register, row_cells)
     if waived:
         body["result"] += " (freshness check waived)"
     if archive.configured():
         # The sheet write is the row's outcome; a failed archive is logged and
         # reported alongside it, never turned into a failed row.
         inputs = {"customer_type": ctype, "requested_amount": amount, "provider": prov,
-                  "sno": text("sno"), "freshness_waived": waived}
+                  **row_cells, "freshness_waived": waived}
         try:
             body["archive"] = archive.save(out["credit_bureau"], out.get("statement"), files,
                                            source="intake", inputs=inputs,

@@ -45,6 +45,13 @@ var FIELDS = {
   requested_amount: ['requestedamount', 'requestedamountrwf', 'amount', 'amountrwf',
                      'loanamount', 'loanamountrwf', 'amountrequested'],
   provider: ['provider', 'statementprovider'],
+  // Carried through to the results workbook's Summary tab, as typed. Ledger
+  // has no customer ID or business type of its own and does not invent one.
+  cust_id: ['custid', 'customerid', 'customerno', 'customernumber', 'clientid', 'clientcode'],
+  business_type: ['businesstype', 'typeofbusiness', 'natureofbusiness', 'business'],
+  business_group: ['broadbusinessgroups', 'broadbusinessgroup', 'businessgroup',
+                   'businessgroups', 'businesssegment'],
+  statement_type: ['typeofstatement', 'statementtype'],
   // Only for a password-protected bureau report.
   crb_password: ['crbpassword', 'crbreportpassword', 'bureaupassword', 'pdfpassword'],
   // The server tries it as the password of a locked bureau PDF (see its config).
@@ -67,6 +74,10 @@ var LOOSE = {
   band: function (k) { return /band/.test(k); },
   decision: function (k) { return /status|decision/.test(k) && /sign|credit|risk|underwrit/.test(k); },
   sanctioned: function (k) { return /sanction/.test(k); },
+  cust_id: function (k) { return /^cust|customer|client/.test(k) && /id|code|no$|number/.test(k) &&
+                                 !/national|type|name/.test(k); },
+  business_group: function (k) { return /business/.test(k) && /group|segment|category/.test(k); },
+  business_type: function (k) { return /business/.test(k) && /type|nature/.test(k); },
   reason: function (k) { return /reason|basis|reject/.test(k); },
 };
 // The decision as written when the status column has no dropdown, and how to
@@ -219,6 +230,11 @@ function assessRow_(ctx, n) {
     };
     row.statements.forEach(function (link, i) { payload['statement_file_' + (i + 1)] = pdf_(link); });
     if (row.sno) payload.sno = row.sno;  // the server's SKIP_FRESHNESS_SNOS is matched on it
+    // For the Summary tab. Absent columns simply leave their cells empty.
+    if (row.custId) payload.cust_id = row.custId;
+    if (row.businessType) payload.business_type = row.businessType;
+    if (row.businessGroup) payload.business_group = row.businessGroup;
+    if (row.statementType) payload.statement_type = row.statementType;
     if (row.crbPassword) payload.crb_password = row.crbPassword;
     if (row.nationalId) payload.national_id = row.nationalId;
     payload.results_state = JSON.stringify(resultsState_(ctx.cfg));
@@ -447,6 +463,10 @@ function readRow_(ctx, n) {
     amount: typeof amount === 'number' ? String(amount) : String(ctx.display[i][c.requested_amount]).trim(),
     provider: c.provider == null ? '' : String(ctx.display[i][c.provider]).trim(),
     sno: c.sno == null ? '' : String(ctx.display[i][c.sno]).trim(),
+    custId: c.cust_id == null ? '' : String(ctx.display[i][c.cust_id]).trim(),
+    businessType: c.business_type == null ? '' : String(ctx.display[i][c.business_type]).trim(),
+    businessGroup: c.business_group == null ? '' : String(ctx.display[i][c.business_group]).trim(),
+    statementType: c.statement_type == null ? '' : String(ctx.display[i][c.statement_type]).trim(),
     // As shown: a 16-digit national ID typed as a number loses digits as a value.
     crbPassword: c.crb_password == null ? '' : String(ctx.display[i][c.crb_password]).trim(),
     nationalId: c.national_id == null ? '' : String(ctx.display[i][c.national_id]).trim(),
